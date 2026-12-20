@@ -1,0 +1,214 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// ファンダメンタル分析ゾーン表示インジケーター
+// 元データ：各リポジトリの reports/2026-12-20-*.md（日曜朝版）
+// 情報提供を目的としたもので、投資助言ではありません。
+
+//@version=6
+indicator("ファンダ分析ゾーン（XAUUSD / USDJPY / BTCUSD）", shorttitle = "ファンダZone", overlay = true, max_boxes_count = 100, max_lines_count = 100, max_labels_count = 100)
+
+// ─────────────────────────────────────────────
+// 設定（インジの「設定」画面で変えられます）
+// ─────────────────────────────────────────────
+string GRP_GEN = "基本"
+string symMode   = input.string("自動", "銘柄", options = ["自動", "XAUUSD", "USDJPY", "BTCUSD"], group = GRP_GEN, tooltip = "「自動」はチャートの銘柄名から判定します。うまく判定できないときは手動で選んでください。")
+int    leftBars  = input.int(150, "ゾーンの左端（何本前から描くか）", minval = 5, maxval = 4000, group = GRP_GEN)
+int    rightBars = input.int(30, "ゾーンを右に延ばす本数", minval = 0, maxval = 400, group = GRP_GEN)
+bool   showText  = input.bool(true, "ゾーンに説明文を表示", group = GRP_GEN)
+bool   showTable = input.bool(true, "バイアス表を表示", group = GRP_GEN)
+string tablePos  = input.string("右上", "バイアス表の位置", options = ["右上", "右下", "左上", "左下"], group = GRP_GEN)
+
+string GRP_SHOW = "表示するもの"
+bool showSell  = input.bool(true, "売りゾーン（戻り売り）", group = GRP_SHOW)
+bool showBuy   = input.bool(true, "買いゾーン（押し目買い）", group = GRP_SHOW)
+bool showTP    = input.bool(true, "利食いゾーン", group = GRP_SHOW)
+bool showRes   = input.bool(true, "抵抗帯（レジスタンス）", group = GRP_SHOW)
+bool showSup   = input.bool(true, "支持帯（サポート）・下の目標", group = GRP_SHOW)
+bool showNoBuy = input.bool(true, "買わないゾーン（介入警戒など）", group = GRP_SHOW)
+bool showInv   = input.bool(true, "バイアス変更ライン（日足終値で判定）", group = GRP_SHOW)
+bool showCau   = input.bool(true, "注意ライン（撤退・目安）", group = GRP_SHOW)
+
+string GRP_COL = "色"
+color colSell  = input.color(color.new(color.red, 80),    "売りゾーン", group = GRP_COL)
+color colBuy   = input.color(color.new(color.green, 80),  "買いゾーン", group = GRP_COL)
+color colTP    = input.color(color.new(color.blue, 80),   "利食いゾーン", group = GRP_COL)
+color colRes   = input.color(color.new(color.maroon, 88), "抵抗帯", group = GRP_COL)
+color colSup   = input.color(color.new(color.teal, 88),   "支持帯", group = GRP_COL)
+color colNoBuy = input.color(color.new(color.orange, 80), "買わないゾーン", group = GRP_COL)
+color colInv   = input.color(color.fuchsia,               "バイアス変更ライン", group = GRP_COL)
+color colCau   = input.color(color.orange,                "注意ライン", group = GRP_COL)
+
+// ─────────────────────────────────────────────
+// 銘柄の判定
+// ─────────────────────────────────────────────
+string tk = str.upper(syminfo.ticker)
+string autoSym = str.contains(tk, "XAU") or str.contains(tk, "GOLD") ? "XAUUSD" :
+                 str.contains(tk, "BTC") or str.contains(tk, "XBT") ? "BTCUSD" :
+                 str.contains(tk, "USDJPY") ? "USDJPY" : "不明"
+string sym = symMode == "自動" ? autoSym : symMode
+
+// ─────────────────────────────────────────────
+// レポートの要点（銘柄ごと）
+// ─────────────────────────────────────────────
+string asOf     = "2026-12-20 日曜朝版"
+string biasTxt  = "—"
+color  biasCol  = color.gray
+float  refPrice = na
+string planTxt  = "—"
+string invTxt   = "—"
+string eventTxt = "12/23（水）22:30 米PCE"
+float  invUp    = na   // 日足終値で上に抜けたらバイアス変更
+float  invDn    = na   // 日足終値で下に割れたらバイアス変更
+
+if sym == "XAUUSD"
+    biasTxt  := "弱い売り（戻り売り優勢）"
+    biasCol  := color.new(color.red, 30)
+    refPrice := 3657.0
+    planTxt  := "3,680〜3,720で戻り売り → 3,605〜3,640で利食い"
+    invTxt   := "3,824超え→中立 ／ 3,605割れ→売り強化"
+    invUp    := 3824.0
+    invDn    := 3605.0
+else if sym == "USDJPY"
+    biasTxt  := "中立〜やや上（押し目買い）"
+    biasCol  := color.new(color.green, 30)
+    refPrice := 161.77
+    planTxt  := "160.70〜160.90で押し目買い ／ 162.2より上は買わない"
+    invTxt   := "158.40割れ→中立〜下へ"
+    invDn    := 158.40
+    eventTxt := "12/23（水）22:30 米PCE ／ 12/24 植田総裁講演"
+else if sym == "BTCUSD"
+    biasTxt  := "中立寄りの様子見"
+    biasCol  := color.new(color.gray, 20)
+    refPrice := 47080.0
+    planTxt  := "46,000〜46,500で反発なら押し目 ／ 50,000〜51,300で戻り売り"
+    invTxt   := "51,000超え→買い寄り ／ 46,000割れ→弱い売り ／ 42,400割れ→売り強化"
+    invUp    := 51000.0
+    invDn    := 46000.0
+    eventTxt := "12/21 09:00 週足確定 ／ 12/23 22:30 米PCE"
+
+// ─────────────────────────────────────────────
+// 描画用の関数
+// kind: 0=売り 1=買い 2=利食い 3=抵抗 4=支持 5=買わない
+// ─────────────────────────────────────────────
+zone(float hi, float lo, int kind, string txt) =>
+    bool show = switch kind
+        0 => showSell
+        1 => showBuy
+        2 => showTP
+        3 => showRes
+        4 => showSup
+        => showNoBuy
+    color c = switch kind
+        0 => colSell
+        1 => colBuy
+        2 => colTP
+        3 => colRes
+        4 => colSup
+        => colNoBuy
+    if show
+        color border = color.new(c, math.max(0, color.t(c) - 40))
+        box.new(math.max(0, bar_index - leftBars), hi, bar_index + rightBars, lo, border_color = border, bgcolor = c, text = showText ? txt : "", text_size = size.small, text_color = chart.fg_color, text_halign = text.align_right, text_valign = text.align_center)
+
+// kind: 0=バイアス変更 1=注意
+level(float price, int kind, string txt) =>
+    bool show = kind == 0 ? showInv : showCau
+    color c = kind == 0 ? colInv : colCau
+    if show
+        line.new(math.max(0, bar_index - leftBars), price, bar_index + rightBars, price, color = c, width = kind == 0 ? 2 : 1, style = kind == 0 ? line.style_solid : line.style_dashed)
+        label.new(bar_index + rightBars, price, txt, style = label.style_label_left, color = color.new(c, 85), textcolor = c, size = size.small)
+
+// ─────────────────────────────────────────────
+// ゾーンとラインを描く（最後の確定足で1回だけ）
+// ─────────────────────────────────────────────
+if barstate.islastconfirmedhistory
+    if sym == "XAUUSD"
+        // 上値
+        zone(3854, 3800, 0, "主要な戻り売り 3,800〜3,854")
+        zone(3771, 3740, 3, "抵抗帯 3,740〜3,771")
+        zone(3720, 3695, 0, "本命の戻り売り 3,695〜3,720")
+        zone(3695, 3680, 0, "最初の戻り売り 3,680〜3,695")
+        // 下値
+        zone(3640, 3630, 2, "売りの利食い 3,630〜3,640")
+        zone(3613, 3605, 2, "サポート下限・利食い 3,605〜3,613")
+        zone(3600, 3595, 4, "3,605割れ後の目標 3,595〜3,600")
+        zone(3570, 3545, 4, "次のサポート 3,545〜3,570")
+        zone(3520, 3517, 4, "目標 3,517〜3,520")
+        zone(3455, 3426, 4, "大きなサポート帯 3,426〜3,455")
+        // ライン
+        level(3824, 0, "3,824 日足終値で超え→中立へ")
+        level(3605, 0, "3,605 日足終値で割れ→売り強化")
+        level(3720, 1, "3,720 4H足で上に定着→売り撤退")
+    else if sym == "USDJPY"
+        // 上値
+        zone(164.00, 163.00, 5, "介入警戒の本丸 163〜164（買い厳禁）")
+        zone(162.85, 162.50, 3, "抵抗 162.50〜162.85（介入警戒）")
+        zone(162.30, 162.20, 2, "今週高値・利食い目安 162.20〜162.30")
+        zone(162.00, 161.91, 3, "最初の抵抗 161.91〜162.00")
+        // 下値
+        zone(161.20, 161.00, 1, "浅い押し目買い 161.00〜161.20")
+        zone(160.90, 160.70, 1, "本命の押し目買い 160.70〜160.90")
+        zone(160.28, 160.00, 4, "160円の節目 160.00〜160.28")
+        zone(159.60, 159.00, 4, "次の節目 159.00〜159.60")
+        zone(158.45, 158.35, 4, "100日線 158.35〜158.45")
+        // ライン
+        level(162.20, 1, "162.20 ここより上は新規買いしない")
+        level(158.40, 0, "158.40 日足終値で割れ→中立〜下へ")
+    else if sym == "BTCUSD"
+        // 上値
+        zone(61500, 57000, 3, "大きな抵抗帯 57,000〜61,500")
+        zone(51300, 50000, 0, "本命の戻り売り 50,000〜51,300")
+        zone(49300, 49200, 3, "20日線 49,200〜49,300")
+        zone(49100, 48500, 3, "抵抗 48,500〜49,100")
+        zone(48000, 47400, 3, "最初の上値の壁 47,400〜48,000")
+        // 下値
+        zone(46500, 46000, 1, "押し目候補 46,000〜46,500（下ヒゲで戻るなら）")
+        zone(45800, 45600, 4, "週足ピボット 45,600〜45,800")
+        zone(44050, 43950, 4, "大口の買い 44,000")
+        zone(43800, 43550, 4, "サポート 43,550〜43,800")
+        zone(42500, 42400, 4, "12/16安値 42,400〜42,500")
+        zone(41400, 40000, 4, "大きなサポート 40,000〜41,400")
+        // ライン
+        level(51000, 0, "51,000 日足終値で超え→買い寄りへ")
+        level(47577, 1, "47,577 今週の週足始値（12/21 09:00確定）")
+        level(46000, 0, "46,000 日足終値で割れ→弱い売りへ")
+        level(42400, 0, "42,400 日足終値で割れ→売り強化")
+
+// ─────────────────────────────────────────────
+// バイアス表
+// ─────────────────────────────────────────────
+pos = switch tablePos
+    "右下" => position.bottom_right
+    "左上" => position.top_left
+    "左下" => position.bottom_left
+    => position.top_right
+
+var table tbl = table.new(pos, 2, 7, bgcolor = color.new(color.black, 25), border_color = color.new(color.gray, 50), border_width = 1)
+
+cellL(int row, string txt) =>
+    table.cell(tbl, 0, row, txt, text_color = color.silver, text_size = size.small, text_halign = text.align_left)
+
+cellR(int row, string txt, color bg) =>
+    table.cell(tbl, 1, row, txt, text_color = color.white, text_size = size.small, text_halign = text.align_left, bgcolor = bg)
+
+if barstate.islast and showTable
+    // チャートの価格とレポートの価格の桁が大きく違うとき（例：XAUJPY、BTCJPY）は注意を出す
+    bool scaleOk = na(refPrice) or (close / refPrice < 1.3 and close / refPrice > 0.77)
+    cellL(0, "銘柄")
+    cellR(0, sym == "不明" ? "不明（設定で銘柄を選んでください）" : sym, na)
+    cellL(1, "バイアス")
+    cellR(1, biasTxt, biasCol)
+    cellL(2, "作戦")
+    cellR(2, planTxt, na)
+    cellL(3, "バイアス変更")
+    cellR(3, invTxt + "（日足終値）", na)
+    cellL(4, "レポート時の価格")
+    cellR(4, na(refPrice) ? "—" : str.tostring(refPrice, format.mintick), na)
+    cellL(5, "次の山場")
+    cellR(5, eventTxt, na)
+    cellL(6, "基準")
+    cellR(6, scaleOk ? asOf : "⚠ 価格の桁がレポートと違います（USD建てのチャートで使ってください）", scaleOk ? na : color.new(color.orange, 30))
+
+// ─────────────────────────────────────────────
+// アラート（日足終値で判定したい場合は日足チャートで設定してください）
+// ─────────────────────────────────────────────
+alertcondition(ta.crossover(close, invUp), "バイアス変更：上抜け", "{{ticker}} がバイアス変更ライン（上）を上抜けました。日足終値で確認してください。")
+alertcondition(ta.crossunder(close, invDn), "バイアス変更：下抜け", "{{ticker}} がバイアス変更ライン（下）を割り込みました。日足終値で確認してください。")
