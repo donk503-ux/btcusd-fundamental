@@ -1,0 +1,178 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// 通貨強弱インデックス
+// TradingView の通貨インデックス（DXY・EXY・JXY・BXY・SXY・CXY・AXY・ZXY）を
+// 同じ基準（前の期間の終値 or N本前）からの変化率(%)にそろえて1つの画面に描きます。
+// 線が上にあるほどその通貨が強く、下にあるほど弱いという見方です。
+// ※ どのインデックスも「その通貨が強くなると上がる」向きです（JXY が上がる = 円高）。
+// 情報提供を目的としたもので、投資助言ではありません。
+
+//@version=6
+indicator("通貨強弱インデックス（DXY・JXY ほか）", shorttitle = "通貨強弱", overlay = false, max_labels_count = 20)
+
+// ───────── 設定 ─────────
+grpBase = "比べる基準"
+baseMode = input.string("前の期間の終値から", "基準", options = ["前の期間の終値から", "N本前から"], group = grpBase,
+     tooltip = "前の期間の終値から：下の「期間」の前回終値を 0% として、そこからの上げ下げを描きます（例：期間=D なら前日比、W なら前週比）。\nN本前から：今のチャートで N 本前の終値を 0% にします。")
+anchorTf = input.timeframe("D", "期間（前の期間の終値から のとき）", group = grpBase,
+     tooltip = "チャートの時間足と同じか、それより長い期間を選んでください。1時間足なら D、日足なら W や M がおすすめです。")
+lenN = input.int(20, "N本（N本前から のとき）", minval = 1, group = grpBase)
+
+grpCur = "表示する通貨（インデックス）"
+showUSD = input.bool(true, "USD ドル（DXY）", inline = "usd", group = grpCur)
+colUSD  = input.color(#338ced, "", inline = "usd", group = grpCur)
+showJPY = input.bool(true, "JPY 円（JXY）", inline = "jpy", group = grpCur)
+colJPY  = input.color(#eb6263, "", inline = "jpy", group = grpCur)
+showEUR = input.bool(true, "EUR ユーロ（EXY）", inline = "eur", group = grpCur)
+colEUR  = input.color(#e76624, "", inline = "eur", group = grpCur)
+showGBP = input.bool(true, "GBP ポンド（BXY）", inline = "gbp", group = grpCur)
+colGBP  = input.color(#00a888, "", inline = "gbp", group = grpCur)
+showCHF = input.bool(true, "CHF スイスフラン（SXY）", inline = "chf", group = grpCur)
+colCHF  = input.color(#d28e05, "", inline = "chf", group = grpCur)
+showCAD = input.bool(true, "CAD カナダドル（CXY）", inline = "cad", group = grpCur)
+colCAD  = input.color(#e24d8b, "", inline = "cad", group = grpCur)
+showAUD = input.bool(true, "AUD 豪ドル（AXY）", inline = "aud", group = grpCur)
+colAUD  = input.color(#0aac23, "", inline = "aud", group = grpCur)
+showNZD = input.bool(true, "NZD NZドル（ZXY）", inline = "nzd", group = grpCur)
+colNZD  = input.color(#9887ef, "", inline = "nzd", group = grpCur)
+
+grpView = "見た目"
+boldMain   = input.bool(true, "USD と JPY の線を太くする", group = grpView)
+showLabels = input.bool(true, "線の右端に通貨名と変化率を出す", group = grpView)
+showTable  = input.bool(true, "強い順のランキング表を出す", group = grpView)
+tablePosIn = input.string("右上", "表の位置", options = ["右上", "右下", "左上", "左下"], group = grpView)
+
+// ───────── 計算 ─────────
+// 1つのインデックスについて、基準からの変化率(%)を返す
+pctChange(string sym) =>
+    float c         = request.security(sym, timeframe.period, close, ignore_invalid_symbol = true)
+    // 前の期間の終値（lookahead_on と [1] の組み合わせで、過去の足でも先読みしない）
+    float prevClose = request.security(sym, anchorTf, close[1], lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
+    float base      = baseMode == "前の期間の終値から" ? prevClose : c[lenN]
+    base > 0 ? 100.0 * (c / base - 1.0) : na
+
+float usd = pctChange("TVC:DXY")
+float jpy = pctChange("TVC:JXY")
+float eur = pctChange("TVC:EXY")
+float gbp = pctChange("TVC:BXY")
+float chf = pctChange("TVC:SXY")
+float cad = pctChange("TVC:CXY")
+float aud = pctChange("TVC:AXY")
+float nzd = pctChange("TVC:ZXY")
+
+// ───────── 線 ─────────
+int wMain  = boldMain ? 3 : 2
+int wOther = boldMain ? 1 : 2
+
+hline(0, "0%（基準）", color = color.new(color.gray, 40), linestyle = hline.style_dashed)
+plot(showUSD ? usd : na, "USD（DXY）", colUSD, wMain)
+plot(showJPY ? jpy : na, "JPY（JXY）", colJPY, wMain)
+plot(showEUR ? eur : na, "EUR（EXY）", colEUR, wOther)
+plot(showGBP ? gbp : na, "GBP（BXY）", colGBP, wOther)
+plot(showCHF ? chf : na, "CHF（SXY）", colCHF, wOther)
+plot(showCAD ? cad : na, "CAD（CXY）", colCAD, wOther)
+plot(showAUD ? aud : na, "AUD（AXY）", colAUD, wOther)
+plot(showNZD ? nzd : na, "NZD（ZXY）", colNZD, wOther)
+
+// ───────── 右端のラベルとランキング表 ─────────
+fmtPct(float v) =>
+    na(v) ? "—" : (v >= 0 ? "+" : "") + str.tostring(v, "0.00") + "%"
+
+tablePos(string s) =>
+    switch s
+        "右下" => position.bottom_right
+        "左上" => position.top_left
+        "左下" => position.bottom_left
+        => position.top_right
+
+var table tbl = table.new(tablePos(tablePosIn), 3, 13, bgcolor = color.new(color.black, 20), border_color = color.new(color.gray, 70), border_width = 1)
+var array<label> labs = array.new<label>()
+
+if barstate.islast
+    // 表示する通貨だけを集める
+    array<string> names = array.new<string>()
+    array<float>  vals  = array.new<float>()
+    array<color>  cols  = array.new<color>()
+    if showUSD and not na(usd)
+        names.push("USD")
+        vals.push(usd)
+        cols.push(colUSD)
+    if showJPY and not na(jpy)
+        names.push("JPY")
+        vals.push(jpy)
+        cols.push(colJPY)
+    if showEUR and not na(eur)
+        names.push("EUR")
+        vals.push(eur)
+        cols.push(colEUR)
+    if showGBP and not na(gbp)
+        names.push("GBP")
+        vals.push(gbp)
+        cols.push(colGBP)
+    if showCHF and not na(chf)
+        names.push("CHF")
+        vals.push(chf)
+        cols.push(colCHF)
+    if showCAD and not na(cad)
+        names.push("CAD")
+        vals.push(cad)
+        cols.push(colCAD)
+    if showAUD and not na(aud)
+        names.push("AUD")
+        vals.push(aud)
+        cols.push(colAUD)
+    if showNZD and not na(nzd)
+        names.push("NZD")
+        vals.push(nzd)
+        cols.push(colNZD)
+
+    // ラベルを付け直す
+    for l in labs
+        l.delete()
+    labs.clear()
+    if showLabels and names.size() > 0
+        for i = 0 to names.size() - 1
+            labs.push(label.new(bar_index + 1, vals.get(i), names.get(i) + " " + fmtPct(vals.get(i)),
+                 style = label.style_label_left, color = cols.get(i), textcolor = color.white, size = size.small))
+
+    // ランキング表
+    if showTable
+        // 毎回作り直す（結合したセルを残さないため）
+        tbl.delete()
+        tbl := table.new(tablePos(tablePosIn), 3, 13, bgcolor = color.new(color.black, 20), border_color = color.new(color.gray, 70), border_width = 1)
+        string baseText = baseMode == "前の期間の終値から" ? "基準：前の " + anchorTf + " 終値" : "基準：" + str.tostring(lenN) + " 本前"
+        tbl.cell(0, 0, "通貨の強さ", text_color = color.white, text_size = size.small)
+        tbl.cell(1, 0, baseText, text_color = color.gray, text_size = size.small)
+        tbl.merge_cells(1, 0, 2, 0)
+        int row = 1
+        if names.size() > 0
+            array<int> idx = vals.sort_indices(order.descending)
+            for k = 0 to idx.size() - 1
+                int i = idx.get(k)
+                float v = vals.get(i)
+                tbl.cell(0, row, str.tostring(k + 1) + "位", text_color = color.white, text_size = size.small)
+                tbl.cell(1, row, "■ " + names.get(i), text_color = cols.get(i), text_size = size.small, text_halign = text.align_left)
+                tbl.cell(2, row, fmtPct(v), text_color = color.white, text_size = size.small,
+                     bgcolor = v >= 0 ? color.new(#0aac23, 65) : color.new(#eb6263, 65))
+                row += 1
+            // 最強と最弱
+            string strongest = names.get(idx.get(0))
+            string weakest   = names.get(idx.get(idx.size() - 1))
+            tbl.cell(0, row, "最強 " + strongest + " / 最弱 " + weakest, text_color = color.white, text_size = size.small)
+            tbl.merge_cells(0, row, 2, row)
+            row += 1
+        // ドル円・金・BTC 向けのヒント（USD と JPY の差）
+        if not na(usd) and not na(jpy)
+            float diff = usd - jpy
+            string hint = diff > 0 ? "ドル円 上向きの力" : diff < 0 ? "ドル円 下向きの力" : "ドル円 中立"
+            tbl.cell(0, row, "USD−JPY " + fmtPct(diff) + "（" + hint + "）", text_color = color.white, text_size = size.small)
+            tbl.merge_cells(0, row, 2, row)
+            row += 1
+        if not na(usd)
+            string g = usd > 0 ? "ドル高 → 金・BTCの重し" : usd < 0 ? "ドル安 → 金・BTCの追い風" : "ドル横ばい"
+            tbl.cell(0, row, "USD " + fmtPct(usd) + "（" + g + "）", text_color = color.white, text_size = size.small)
+            tbl.merge_cells(0, row, 2, row)
+            row += 1
+        // 期間の選び方の注意
+        if baseMode == "前の期間の終値から" and timeframe.in_seconds(anchorTf) < timeframe.in_seconds(timeframe.period)
+            tbl.cell(0, row, "⚠ 期間がチャートの足より短いです。設定で長くしてください", text_color = color.orange, text_size = size.small)
+            tbl.merge_cells(0, row, 2, row)
